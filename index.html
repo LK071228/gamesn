@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Endless Glide - 无尽滑行</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #2c1a1a;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            pointer-events: none;
+        }
+        .hidden { display: none; }
+        h1 { font-size: 48px; margin-bottom: 10px; }
+        p { font-size: 20px; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div id="start-screen">
+            <h1>ENDLESS GLIDE</h1>
+            <p>无尽滑行</p>
+            <p>空格: 跳跃 | 保持速度向下滑行</p>
+            <p><strong>按空格或点击屏幕开始</strong></p>
+        </div>
+        <div id="game-over-screen" class="hidden">
+            <h1>游戏结束</h1>
+            <p id="final-score">滑行距离: 0 米</p>
+            <p>按空格或点击重新开始</p>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const startScreen = document.getElementById('start-screen');
+const gameOverScreen = document.getElementById('game-over-screen');
+const finalScoreText = document.getElementById('final-score');
+
+// 游戏状态
+let gameState = 'START'; // START, PLAYING, GAMEOVER
+let score = 0;
+let speed = 5;
+let gameSpeed = 1;
+
+// 玩家对象
+const player = {
+    x: 150,
+    y: 0,
+    radius: 10,
+    dy: 0,
+    jumpForce: -10,
+    gravity: 0.5,
+    isGrounded: false,
+    angle: 0
+};
+
+// 地形和障碍物
+let terrain = [];
+let obstacles = [];
+const terrainStep = 40;
+const obstacleChance = 0.02;
+
+// 初始化画布
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// 生成初始地形
+function initTerrain() {
+    terrain = [];
+    obstacles = [];
+    for (let i = 0; i < canvas.width / terrainStep + 5; i++) {
+        terrain.push(generatePoint(i * terrainStep));
+    }
+}
+
+function generatePoint(x) {
+    // 使用正弦函数模拟平滑的山坡
+    const baseHeight = canvas.height * 0.7;
+    const amplitude = 50;
+    return {
+        x: x,
+        y: baseHeight + Math.sin(x * 0.005) * amplitude + Math.sin(x * 0.02) * 20
+    };
+}
+
+// 游戏主循环
+function update() {
+    if (gameState !== 'PLAYING') return;
+
+    score += 0.1;
+    gameSpeed += 0.0005; // 逐渐加速
+
+    // 移动地形 (模拟向右滑行)
+    terrain.forEach(p => p.x -= speed * gameSpeed);
+    obstacles.forEach(o => o.x -= speed * gameSpeed);
+
+    // 补充地形
+    if (terrain[0].x < -terrainStep) {
+        terrain.shift();
+        const lastPoint = terrain[terrain.length - 1];
+        terrain.push(generatePoint(lastPoint.x + terrainStep));
+
+        // 随机生成石头障碍物
+        if (Math.random() < obstacleChance) {
+            const newPoint = terrain[terrain.length - 1];
+            obstacles.push({ x: newPoint.x, y: newPoint.y, width: 30, height: 20 });
+        }
+    }
+
+    // 清理离开屏幕的障碍物
+    if (obstacles.length > 0 && obstacles[0].x < -50) {
+        obstacles.shift();
+    }
+
+    // 玩家物理逻辑
+    player.dy += player.gravity;
+    player.y += player.dy;
+
+    // 地形碰撞检测
+    let onGround = false;
+    for (let i = 0; i < terrain.length - 1; i++) {
+        const p1 = terrain[i];
+        const p2 = terrain[i+1];
+        
+        if (player.x >= p1.x && player.x <= p2.x) {
+            // 线性插值获取当前x坐标的地形高度
+            const t = (player.x - p1.x) / (p2.x - p1.x);
+            const groundY = p1.y + t * (p2.y - p1.y);
+            
+            player.angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+
+            if (player.y >= groundY - player.radius) {
+                player.y = groundY - player.radius;
+                player.dy = 0;
+                onGround = true;
+            }
+        }
+    }
+    player.isGrounded = onGround;
+
+    // 石头碰撞检测
+    obstacles.forEach(o => {
+        if (player.x + player.radius > o.x && 
+            player.x - player.radius < o.x + o.width &&
+            player.y + player.radius > o.y - o.height) {
+            gameOver();
+        }
+    });
+}
+
+function draw() {
+    // 背景渐变
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, '#4a2525');
+    grad.addColorStop(1, '#1a0f0f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 绘制地形
+    ctx.beginPath();
+    ctx.moveTo(0, canvas.height);
+    terrain.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(canvas.width, canvas.height);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+
+    // 绘制石头
+    ctx.fillStyle = '#333';
+    obstacles.forEach(o => {
+        ctx.beginPath();
+        ctx.moveTo(o.x, o.y);
+        ctx.lineTo(o.x + o.width/2, o.y - o.height);
+        ctx.lineTo(o.x + o.width, o.y);
+        ctx.closePath();
+        ctx.fill();
+    });
+
+    // 绘制玩家 (简约小人)
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+    
+    // 滑板
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-15, 0);
+    ctx.lineTo(15, 0);
+    ctx.stroke();
+    
+    // 身体
+    ctx.fillStyle = 'white';
+    ctx.beginPath();
+    ctx.arc(0, -12, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 绘制得分
+    if (gameState === 'PLAYING') {
+        ctx.fillStyle = 'white';
+        ctx.font = '20px Arial';
+        ctx.fillText(`距离: ${Math.floor(score)} 米`, 20, 40);
+    }
+
+    requestAnimationFrame(() => {
+        update();
+        draw();
+    });
+}
+
+function startGame() {
+    gameState = 'PLAYING';
+    score = 0;
+    gameSpeed = 1;
+    player.y = 0;
+    initTerrain();
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.add('hidden');
+}
+
+function gameOver() {
+    gameState = 'GAMEOVER';
+    finalScoreText.innerText = `滑行距离: ${Math.floor(score)} 米`;
+    gameOverScreen.classList.remove('hidden');
+}
+
+// 控制
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+        if (gameState === 'PLAYING' && player.isGrounded) {
+            player.dy = player.jumpForce;
+        } else if (gameState !== 'PLAYING') {
+            startGame();
+        }
+    }
+});
+
+canvas.addEventListener('mousedown', () => {
+    if (gameState === 'PLAYING' && player.isGrounded) {
+        player.dy = player.jumpForce;
+    } else if (gameState !== 'PLAYING') {
+        startGame();
+    }
+});
+
+initTerrain();
+draw();
+
+</script>
+</body>
+</html>
